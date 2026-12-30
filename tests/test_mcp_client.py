@@ -1,38 +1,29 @@
-
+import sys
 import unittest
-import asyncio
+from pathlib import Path
+
 from core.mcp_client import MCPClientManager
 
-class TestMCPClientManager(unittest.TestCase):
-    
-    def test_connect_and_list_tools(self):
-        """Test connecting to the local hello_world server and listing tools."""
-        
-        async def run_test():
-            manager = MCPClientManager()
-            try:
-                # Path assumes running from project root
-                await manager.connect_to_server(
-                    "hello_world", 
-                    "python", 
-                    ["modules/hello_world/hello_mcp.py"]
-                )
-                
-                tools = await manager.list_tools()
-                print(f"Discovered tools: {[t.name for t in tools]}")
-                
-                self.assertTrue(len(tools) > 0)
-                self.assertTrue(any(t.name == "presentation" for t in tools))
-                
-                # Test calling the tool
-                result = await manager.call_tool("presentation", {})
-                print("Tool Result:", result)
-                self.assertIsNotNone(result)
-                
-            finally:
-                await manager.cleanup()
-                
-        asyncio.run(run_test())
+ECHO_SERVER = Path(__file__).parent / "fixtures" / "echo_server.py"
+
+
+class TestMCPClientManager(unittest.IsolatedAsyncioTestCase):
+    async def test_connect_list_and_call_tool(self):
+        """Connects to a real stdio server, lists its tools and calls one."""
+        manager = MCPClientManager()
+        try:
+            await manager.connect_to_server("echo", sys.executable, [str(ECHO_SERVER)])
+
+            tools = await manager.list_tools()
+            self.assertEqual([tool.name for tool in tools], ["echo"])
+
+            result = await manager.call_tool("echo", {"message": "hello"})
+            self.assertEqual(result.content[0].text, "hello")
+
+            self.assertIsNone(await manager.call_tool("unknown", {}))
+        finally:
+            await manager.cleanup()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,91 +1,97 @@
-# Personal Mini Agent 🤖
+# Personal Agent
 
-This project is a personal playground for learning about AI agents. It is designed to experiment with building a custom agent using **Google's Gemma** model and the **GenAI SDK**.
+[![CI](https://github.com/IvoDev14/personal-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/IvoDev14/personal-agent/actions/workflows/ci.yml)
 
-## 🌟 Highlights
+A command-line AI agent built from scratch in Python. It implements the **ReAct** (Reasoning + Acting) loop on top of Google's **Gemma 3** and gets its tools from **Model Context Protocol (MCP)** servers, without using an agent framework.
 
-* **Learning Focus**: Built specifically for understanding agentic flows and LLM interactions.
-* **Model Power**: Utilizes `gemma-3-27b-it` for intelligent responses.
-* **Simple Implementation**: A straightforward testing ground for GenAI capabilities.
+## Features
 
-## ✨ Features
+- **Hand-written ReAct loop**: the model plans, calls a tool, observes the result and repeats, for up to 10 steps per query.
+- **Tool calling through prompting**: tool schemas are injected into the system prompt and the model answers in a strict JSON format.
+- **Pluggable tools**: each folder in `modules/` with an `mcp.json` file is loaded as an MCP server at startup.
+- **Error recovery**: malformed JSON and tool failures are sent back to the model so it can correct itself.
 
-* **ReAct Architecture**: Implements a generic Reasoning + Acting loop.
-* **Smart Planning**: Enforces structured, step-by-step reasoning (`thought` chain) before every action.
-* **Efficiency-First**: Strictly prioritizes minimal token usage and forbids brute-force methods.
-* **Tool Usage**: Supports dynamic function calling with arguments, including system command execution (with user approval).
-* **Extensible**: Easily add new tools via the `modules` directory.
-* **Model Context Protocol (MCP)**: Supports dynamic tool loading from MCP servers.
+## How it works
 
-## 🔌 MCP Tools
+```mermaid
+flowchart TD
+    U([User query]) --> L[Gemma 3]
+    L --> P{Valid JSON?}
+    P -- No --> E[Send error back] --> L
+    P -- Tool call --> M[MCP server runs the tool]
+    M -- Observation or error --> L
+    P -- Final text --> A([Answer])
+```
 
-This agent utilizes the **Model Context Protocol (MCP)** to extend its capabilities.
+An illustrative exchange:
 
-### 📂 Filesystem Server
+```text
+User >> How many Python files are in core?
+🔄 Agent requires action: search_files with args: {'path': 'core', 'pattern': '**/*.py'}
+   -> Observation: ...
 
-We use the official [Filesystem MCP Server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem) provided by **Anthropic**.
+Agent says: There are 4 Python files in core.
+```
 
-* **Usage**: The server is executed on-demand via `npx`, ensuring you always run the latest version without cluttering the repository.
-* **License**: MIT
-* **Source**: `@modelcontextprotocol/server-filesystem`
+## Getting started
 
-> *Note: This project is not affiliated with Anthropic but leverages their open-source MCP implementation.*
-
-## ℹ️ Overview
-
-The goal of this project is to explore the capabilities of building AI agents from scratch. It connects to Google's GenAI API to leverage the Gemma family of open models. As a learning resource, it will evolve from simple "Hello World" prompts to more complex agentic behaviors.
-
-## ⬇️ Installation
-
-To run this project, you need Python installed and the Google GenAI SDK.
-
-1. **Clone the repository** (if valid):
-
-    ```bash
-    git clone <repository-url>
-    cd personal-mini-agent
-    ```
-
-2. **Install Dependencies**:
-
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-3. **Environment Setup**:
-    Create a `.env` file in the root directory and add your API Key:
-
-    ```bash
-    GEMINI_API_KEY=your_api_key_here
-    # OR
-    GOOGLE_API_KEY=your_api_key_here
-    ```
-
-    You can use `GOOGLE_API_KEY` to access other models like Gemma.
-
-## 🚀 Usage
-
-Run the interactive agent mode to start a conversation:
+Requirements: **Python 3.11+**, **Node.js** (the filesystem server runs through `npx`) and a [Gemini API key](https://aistudio.google.com/apikey).
 
 ```bash
+git clone https://github.com/IvoDev14/personal-agent.git
+cd personal-agent
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env   # then add your API key
 python main.py
 ```
 
-The agent will start an interactive loop where you can enter your queries and receive responses. Type `exit` to quit.
+Type `exit` to quit. Run it from the repository root, since `modules/` is resolved from the working directory. Use `LOG_LEVEL=DEBUG python main.py` to see the raw model responses.
 
-## ⚠️ Troubleshooting
+> [!WARNING]
+> The filesystem server can read **and write** everything in the project folder, including `.env`, and whatever it reads is sent to the model. To restrict it, change the path in `modules/filesystem/mcp.json`.
 
-### "ModuleNotFoundError: No module named 'config'"
+## Adding tools
 
-* Make sure you run the script from the **root directory** using `python main.py`. Do not run files inside `core/` directly.
+Create `modules/<name>/mcp.json` with the command that starts any stdio MCP server:
 
-### "Warning: GEMINI_API_KEY not found"
+```json
+{
+  "command": "npx",
+  "args": ["-y", "@modelcontextprotocol/server-filesystem", "./"]
+}
+```
 
-* Ensure you have created the `.env` file in the root directory.
-* Ensure it contains `GEMINI_API_KEY` or `GOOGLE_API_KEY`.
+The project ships with this one, the official [filesystem server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem).
 
-## 🛠️ Tech Stack
+## Project structure
 
-* **Language**: Python
-* **Model**: Gemma 3 (27B IT)
-* **SDK**: Google GenAI
+```text
+main.py                  Interactive CLI
+config/prompts.py        System prompt and output schema
+config/settings.py       Model, temperature and step limit
+core/orchestrator.py     Module loading and ReAct loop
+core/mcp_client.py       MCP server connections and tool dispatch
+core/client.py           Google GenAI client
+modules/                 MCP server definitions
+tests/                   Unit tests and a minimal MCP server fixture
+```
+
+## Design notes
+
+- **No agent framework**: the goal is to understand and control each step of the loop.
+- **JSON protocol in the prompt**: tool use depends only on the model following a text format, not on a provider's native function-calling API.
+- **MCP instead of built-in tools**: adding a capability takes a config file, with no changes to the agent's code.
+- **Persistent connections**: MCP servers start once and are reused across queries.
+
+## Development
+
+```bash
+pip install ruff
+ruff check . && ruff format --check .
+python -m unittest discover -s tests -t .
+```
+
+## License
+
+[MIT](LICENSE)
